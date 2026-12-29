@@ -1,0 +1,25 @@
+# FreeLLMAPI for Android (`co.freellmapi.local`)
+
+Self-contained Android APK packaging of [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) `v0.16.91` — runs completely offline/locally on Android (`arm64-v8a`, Android 8.0+ / API 26+) with **no Termux, terminal, or external server required**.
+
+## Architecture
+
+- **Foreground Service (`NodeServerService`)**: Extracts the bundled `server.mjs`, `client-dist/`, and TLS root bundle (`cert.pem`) on first launch, then runs an embedded Node.js `v26.15.1` runtime (`lib/arm64-v8a/libnode_bin.so`) backed by Node's built-in `node:sqlite` driver.
+- **Native UI Shell (`MainActivity`)**: Hosts the React dashboard inside an Android `WebView` with edge-to-edge inset handling, file-chooser support, external-link routing, and automatic local session authentication against `http://127.0.0.1:3001`.
+- **Background Availability**: Exposes the unified OpenAI-compatible `/v1` proxy at `http://127.0.0.1:3001/v1` to other local apps while the persistent foreground service notification is active (with a one-tap **Stop** action).
+
+## Building on Android (AGY)
+
+1. Build the client SPA and bundle the server entrypoint:
+   ```bash
+   npm install --ignore-scripts
+   node node_modules/vite/bin/vite.js build client
+   ```
+2. Run [`build_apk.py`](build_apk.py) to bundle assets, patch ELF native library SONAMEs, compile resources with `aapt2`, compile Java + `d8`, align, and sign with `apksigner`:
+   ```bash
+   python android/build_apk.py
+   ```
+
+## License & Attribution
+
+Built upon [tashfeenahmed/freellmapi](https://github.com/tashfeenahmed/freellmapi), licensed under the [MIT License](../LICENSE).
