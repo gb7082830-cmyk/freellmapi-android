@@ -5,7 +5,7 @@ Self-contained Android APK packaging of [FreeLLMAPI](https://github.com/tashfeen
 ## Architecture
 
 - **Foreground Service (`NodeServerService`)**: Extracts the bundled `server.mjs`, `client-dist/`, and TLS root bundle (`cert.pem`) on first launch, then runs an embedded Node.js `v26.15.1` runtime (`lib/arm64-v8a/libnode_bin.so`) backed by Node's built-in `node:sqlite` driver.
-- **Native UI Shell (`MainActivity`)**: Hosts the React dashboard inside an Android `WebView` with edge-to-edge inset handling, file-chooser support, external-link routing, and automatic local session authentication against `http://127.0.0.1:3001`.
+- **Native UI Shell (`MainActivity`)**: Automatically detects device model, Android version, ABI, display cutout, system dark/light theme, and screen class (`compact`/`phone`/`tablet`/`large`), dynamically adapts WebView zoom, insets, and system bars, and exposes `window.__FREEAPI_DEVICE__` alongside automatic local session auth against `http://127.0.0.1:3001`.
 - **Background Availability**: Exposes the unified OpenAI-compatible `/v1` proxy at `http://127.0.0.1:3001/v1` to other local apps while the persistent foreground service notification is active (with a one-tap **Stop** action).
 
 ## Building on Android (AGY)
