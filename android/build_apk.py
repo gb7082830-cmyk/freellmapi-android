@@ -6,18 +6,44 @@ import struct
 import subprocess
 import zipfile
 
-ROOT = "/data/user/0/com.agy/files/download/freellmapi-0.16.91"
+ROOT = os.environ.get(
+    "FREELLMAPI_ROOT",
+    os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir)),
+)
 ANDROID_DIR = os.path.join(ROOT, "android")
 BUILD_DIR = os.path.join(ANDROID_DIR, "build")
-ANDROID_JAR = "/data/user/0/com.agy/files/.cache/android-sdk/android-35.jar"
-KEYSTORE = "/data/user/0/com.agy/files/.cache/android-sdk/freellmapi-release.jks"
-JAVA_BIN = os.path.join(os.environ["PREFIX"], "lib/jvm/java-21-openjdk/bin")
-OUT_APK = "/storage/emulated/0/Download/AndVM/freellmapi-0.16.91.apk"
+ANDROID_SDK = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+if not ANDROID_SDK:
+    raise RuntimeError("Set ANDROID_SDK_ROOT or ANDROID_HOME to the Android SDK")
+ANDROID_JAR = os.environ.get(
+    "ANDROID_JAR",
+    os.path.join(ANDROID_SDK, "platforms", "android-35", "android.jar"),
+)
+KEYSTORE = os.environ.get(
+    "FREELLMAPI_KEYSTORE",
+    os.path.join(ANDROID_SDK, "freellmapi-release.jks"),
+)
+JAVA_HOME = os.environ.get("JAVA_HOME")
+if not JAVA_HOME:
+    prefix = os.environ.get("PREFIX")
+    JAVA_HOME = os.path.join(prefix, "lib/jvm/java-21-openjdk") if prefix else "/usr/lib/jvm/java-21-openjdk"
+JAVA_BIN = os.path.join(JAVA_HOME, "bin")
+OUT_APK = os.environ.get(
+    "FREELLMAPI_OUT_APK",
+    os.path.join(ROOT, "freellmapi-0.16.92.apk"),
+)
 
 def run(cmd):
     print("+", " ".join(cmd))
     env = os.environ.copy()
-    env["PATH"] = JAVA_BIN + ":" + env.get("PATH", "")
+    build_tools = os.path.join(ANDROID_SDK, "build-tools")
+    tool_dirs = sorted(
+        (os.path.join(build_tools, name) for name in os.listdir(build_tools))
+        if os.path.isdir(build_tools)
+        else [],
+        reverse=True,
+    )
+    env["PATH"] = JAVA_BIN + ":" + (tool_dirs[0] + ":" if tool_dirs else "") + env.get("PATH", "")
     subprocess.run(cmd, check=True, env=env)
 
 def prepare_resources():
@@ -32,8 +58,21 @@ def prepare_assets_bundle():
     assets_dir = os.path.join(ANDROID_DIR, "assets")
     os.makedirs(assets_dir, exist_ok=True)
     bundle_zip = os.path.join(assets_dir, "freellmapi-bundle.zip")
-    server_mjs = os.path.join(ANDROID_DIR, "app-assets", "freellmapi", "server.mjs")
-    cert_pem = os.path.join(os.environ["PREFIX"], "etc", "tls", "cert.pem")
+    app_assets = os.path.join(ANDROID_DIR, "app-assets", "freellmapi")
+    os.makedirs(app_assets, exist_ok=True)
+    server_mjs = os.path.join(app_assets, "server.mjs")
+    bundled_server = os.path.join(ROOT, "desktop", "build", "server.mjs")
+    if not os.path.exists(bundled_server):
+        raise RuntimeError(
+            "Desktop server bundle missing; run npm install --ignore-scripts, "
+            "npm run build -w client, and node desktop/scripts/bundle-server.mjs"
+        )
+    shutil.copy2(bundled_server, server_mjs)
+    prefix = os.environ.get("PREFIX")
+    cert_pem = os.environ.get(
+        "SSL_CERT_FILE",
+        os.path.join(prefix, "etc", "tls", "cert.pem") if prefix else "/etc/ssl/certs/ca-certificates.crt",
+    )
     client_dist = os.path.join(ROOT, "client", "dist")
 
     with zipfile.ZipFile(bundle_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
@@ -57,9 +96,16 @@ def prepare_native_libs():
         b"libicuuc.so.79": b"libicuuc_79.so",
         b"libicudata.so.79": b"libicudata_79.so",
     }
-    prefix_lib = os.path.join(os.environ["PREFIX"], "lib")
+    prefix = os.environ.get("PREFIX")
+    prefix_lib = os.environ.get("TERMUX_PREFIX_LIB", os.path.join(prefix, "lib") if prefix else "/usr/lib")
+    node_bin = os.environ.get("NODE_BIN")
+    if not node_bin:
+        prefix_bin = os.path.join(prefix, "bin", "node") if prefix else "/usr/bin/node"
+        node_bin = prefix_bin if os.path.exists(prefix_bin) else shutil.which("node")
+    if not node_bin:
+        raise RuntimeError("Set NODE_BIN to an arm64 Node executable")
     sources = [
-        ("/data/user/0/com.agy/files/usr/bin/node", "libnode_bin.so"),
+        (node_bin, "libnode_bin.so"),
         (prefix_lib + "/libc++_shared.so", "libc++_shared.so"),
         (prefix_lib + "/libcares.so", "libcares.so"),
         (prefix_lib + "/libsqlite3.so", "libsqlite3.so"),

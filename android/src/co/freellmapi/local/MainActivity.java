@@ -436,7 +436,7 @@ public class MainActivity extends Activity implements NodeServerService.Listener
                 : detectDeviceProfile(getResources().getConfiguration()).toJsonString();
         String js = "window.__FREEAPI_DESKTOP__ = true;"
                 + "window.__FREEAPI_PLATFORM__ = 'android';"
-                + "window.__FREEAPI_VERSION__ = '0.16.91';"
+                + "window.__FREEAPI_VERSION__ = '0.16.92';"
                 + "window.__FREEAPI_DEVICE__ = " + deviceJson + ";"
                 + "window.__FREEAPI_SESSION__ = async function() { return window._AndroidBridge.getSessionToken(); };";
         view.evaluateJavascript(js, null);

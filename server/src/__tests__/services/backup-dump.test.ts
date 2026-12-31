@@ -92,7 +92,7 @@ INSERT INTO "t" ("x") VALUES ('it''s; -- not /* a comment'), (X'3b');
       const rows = db.prepare('SELECT id, data, note FROM big ORDER BY id').all() as { data: Uint8Array; note: string }[];
       expect(rows).toHaveLength(12);
       expect(rows.every((r, i) => r.note === `image ${i}` && Buffer.from(r.data).equals(Buffer.alloc(MB, i)))).toBe(true);
-    }, 30_000);
+    });
 
     it('brings back text with a NUL character, quotes and line ends', () => {
       const text = "a\0b 'c' \"d\"; -- e\r\n/* é 🙂";

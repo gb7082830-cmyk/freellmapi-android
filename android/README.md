@@ -1,6 +1,6 @@
 # FreeLLMAPI for Android (`co.freellmapi.local`)
 
-Self-contained Android APK packaging of [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) `v0.16.91` — runs completely offline/locally on Android (`arm64-v8a`, Android 8.0+ / API 26+) with **no Termux, terminal, or external server required**.
+Native Android APK packaging of [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) `v0.16.92` — runs the router locally on Android (`arm64-v8a`, Android 8.0+ / API 26+) with **no Termux, terminal, or external server required**. Internet access is used directly for provider APIs; the dashboard and proxy remain available at `http://127.0.0.1:3001`.
 
 ## Architecture
 

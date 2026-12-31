@@ -33,7 +33,7 @@ public class NodeServerService extends Service {
     public static final String ACTION_STOP = "co.freellmapi.local.STOP";
     private static final String CHANNEL_ID = "freellmapi_server";
     private static final int NOTIFICATION_ID = 1001;
-    private static final String APP_VERSION = "0.16.91";
+    private static final String APP_VERSION = "0.16.92";
 
     public interface Listener {
         void onStatusChanged(String status, int port, String token, String error);

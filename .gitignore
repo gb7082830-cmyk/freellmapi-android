@@ -28,12 +28,3 @@ monetization/
 
 # Personal Claude Code settings (see CONTRIBUTING.md)
 .claude/settings.local.json
-
-# Android APK packaging build artifacts & binaries
-android/build/
-android/lib/
-android/app-assets/
-android/assets/freellmapi-bundle.zip
-*.apk
-*.jks
-
