@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import spawn from 'cross-spawn';
+import { spawn } from 'cross-spawn';
 
 // What the setup MCP does to the computer: open a page, look for Docker, run
 // the published installer. Kept apart so tests can replace it.
