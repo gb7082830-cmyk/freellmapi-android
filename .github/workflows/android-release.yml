@@ -1,0 +1,76 @@
+name: Android APK release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and attach the APK to
+        required: true
+        type: string
+        default: v0.16.92
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ARM APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && 'main' || github.ref }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Install and build app sources
+        run: |
+          npm ci
+          npm run build -w client
+          node desktop/scripts/bundle-server.mjs
+
+      - name: Prepare ARM64 runtime
+        run: python3 android/ci_fetch_termux_runtime.py --arch aarch64 --destination "$RUNNER_TEMP/termux-aarch64" --github-env "$GITHUB_ENV"
+
+      - name: Prepare ARM32 runtime
+        run: python3 android/ci_fetch_termux_runtime.py --arch arm --destination "$RUNNER_TEMP/termux-arm" --github-env "$GITHUB_ENV"
+
+      - name: Build and verify APK
+        env:
+          ANDROID_ABIS: arm64-v8a,armeabi-v7a
+          FREELLMAPI_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          FREELLMAPI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          FREELLMAPI_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          FREELLMAPI_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          FREELLMAPI_OUT_APK: ${{ runner.temp }}/freellmapi-arm.apk
+        run: |
+          set -euo pipefail
+          test -n "$FREELLMAPI_KEYSTORE_BASE64"
+          test -n "$FREELLMAPI_KEYSTORE_PASSWORD"
+          test -n "$FREELLMAPI_KEY_PASSWORD"
+          test -n "$FREELLMAPI_KEY_ALIAS"
+          printf '%s' "$FREELLMAPI_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          export FREELLMAPI_KEYSTORE="$RUNNER_TEMP/release.jks"
+          export ANDROID_SDK_ROOT="${ANDROID_HOME:?ANDROID_HOME is not set}"
+          python3 android/build_apk.py
+
+      - name: Attach APK to GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          APK_PATH: ${{ runner.temp }}/freellmapi-arm.apk
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "FreeLLMAPI Android $RELEASE_TAG" --notes "ARM32 and ARM64 Android APK."
+          fi
+          gh release upload "$RELEASE_TAG" "$APK_PATH" --clobber

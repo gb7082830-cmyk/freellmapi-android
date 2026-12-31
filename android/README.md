@@ -1,6 +1,6 @@
 # FreeLLMAPI for Android (`co.freellmapi.local`)
 
-Native Android APK packaging of [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) `v0.16.92` — runs the router locally on Android (`arm64-v8a`, Android 8.0+ / API 26+) with **no Termux, terminal, or external server required**. Internet access is used directly for provider APIs; the dashboard and proxy remain available at `http://127.0.0.1:3001`.
+Native Android APK packaging of [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) `v0.16.92` — runs the router locally on Android (`armeabi-v7a` 32-bit ARM and `arm64-v8a`, Android 8.0+ / API 26+) with **no Termux, terminal, or external server required**. Internet access is used directly for provider APIs; the dashboard and proxy remain available at `http://127.0.0.1:3001`.
 
 ## Architecture
 
@@ -8,17 +8,18 @@ Native Android APK packaging of [FreeLLMAPI](https://github.com/tashfeenahmed/fr
 - **Native UI Shell (`MainActivity`)**: Automatically detects device model, Android version, ABI, display cutout, system dark/light theme, and screen class (`compact`/`phone`/`tablet`/`large`), dynamically adapts WebView zoom, insets, and system bars, and exposes `window.__FREEAPI_DEVICE__` alongside automatic local session auth against `http://127.0.0.1:3001`.
 - **Background Availability**: Exposes the unified OpenAI-compatible `/v1` proxy at `http://127.0.0.1:3001/v1` to other local apps while the persistent foreground service notification is active (with a one-tap **Stop** action).
 
-## Building on Android (AGY)
+## Free GitHub Actions release build
 
-1. Build the client SPA and bundle the server entrypoint:
-   ```bash
-   npm install --ignore-scripts
-   node node_modules/vite/bin/vite.js build client
-   ```
-2. Run [`build_apk.py`](build_apk.py) to bundle assets, patch ELF native library SONAMEs, compile resources with `aapt2`, compile Java + `d8`, align, and sign with `apksigner`:
-   ```bash
-   python android/build_apk.py
-   ```
+The `Android APK release` workflow builds an APK containing both ARM ABIs and attaches it to the selected GitHub release. In **Settings → Secrets and variables → Actions**, configure these repository secrets once so releases remain installable as updates:
+
+- `ANDROID_RELEASE_KEYSTORE_BASE64`
+- `ANDROID_RELEASE_KEYSTORE_PASSWORD`
+- `ANDROID_RELEASE_KEY_PASSWORD`
+- `ANDROID_RELEASE_KEY_ALIAS`
+
+Create a release keystore privately with `keytool -genkeypair -keystore freellmapi-release.jks -alias freellmapi -keyalg RSA -keysize 2048 -validity 10000`, then save its single-line `base64 -w0 freellmapi-release.jks` output as `ANDROID_RELEASE_KEYSTORE_BASE64`. Add the keystore and key passwords as the corresponding password secrets and set the alias secret to `freellmapi`. Keep a secure backup of the keystore; losing it prevents installing future APK updates over existing installs.
+
+Run the workflow from the Actions tab to attach an APK to an existing release, or push a `v*` tag to build and publish automatically.
 
 ## License & Attribution
 

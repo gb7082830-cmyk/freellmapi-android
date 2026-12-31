@@ -23,6 +23,9 @@ KEYSTORE = os.environ.get(
     "FREELLMAPI_KEYSTORE",
     os.path.join(ANDROID_SDK, "freellmapi-release.jks"),
 )
+KEYSTORE_PASSWORD = os.environ.get("FREELLMAPI_KEYSTORE_PASSWORD", "freellmapi")
+KEY_PASSWORD = os.environ.get("FREELLMAPI_KEY_PASSWORD", KEYSTORE_PASSWORD)
+KEY_ALIAS = os.environ.get("FREELLMAPI_KEY_ALIAS", "freellmapi")
 JAVA_HOME = os.environ.get("JAVA_HOME")
 if not JAVA_HOME:
     prefix = os.environ.get("PREFIX")
@@ -34,7 +37,16 @@ OUT_APK = os.environ.get(
 )
 
 def run(cmd):
-    print("+", " ".join(cmd))
+    redacted = []
+    hide_next = False
+    for arg in cmd:
+        if hide_next:
+            redacted.append("[REDACTED]")
+            hide_next = False
+        else:
+            redacted.append(arg)
+            hide_next = arg in ("-storepass", "-keypass", "--ks-pass", "--key-pass")
+    print("+", " ".join(redacted))
     env = os.environ.copy()
     build_tools = os.path.join(ANDROID_SDK, "build-tools")
     tool_dirs = sorted(
@@ -85,38 +97,57 @@ def prepare_assets_bundle():
                 zf.write(full, os.path.join("client-dist", rel))
     print(f"Created {bundle_zip} ({os.path.getsize(bundle_zip) / 1048576:.2f} MB)")
 
-def prepare_native_libs():
-    lib_dir = os.path.join(ANDROID_DIR, "lib", "arm64-v8a")
+def prepare_native_libs(abi):
+    if abi not in ("arm64-v8a", "armeabi-v7a"):
+        raise ValueError(f"Unsupported Android ABI: {abi}")
+    lib_dir = os.path.join(ANDROID_DIR, "lib", abi)
+    shutil.rmtree(lib_dir, ignore_errors=True)
     os.makedirs(lib_dir, exist_ok=True)
-    renames = {
-        b"libz.so.1": b"libz_1.so",
-        b"libcrypto.so.4": b"libcrypto_4.so",
-        b"libssl.so.4": b"libssl_4.so",
-        b"libicui18n.so.79": b"libicui18n_79.so",
-        b"libicuuc.so.79": b"libicuuc_79.so",
-        b"libicudata.so.79": b"libicudata_79.so",
-    }
+    arch_key = {"arm64-v8a": "AARCH64", "armeabi-v7a": "ARM"}[abi]
     prefix = os.environ.get("PREFIX")
-    prefix_lib = os.environ.get("TERMUX_PREFIX_LIB", os.path.join(prefix, "lib") if prefix else "/usr/lib")
-    node_bin = os.environ.get("NODE_BIN")
+    prefix_lib = os.environ.get(
+        "TERMUX_PREFIX_" + arch_key + "_LIB",
+        os.environ.get("TERMUX_PREFIX_LIB", os.path.join(prefix, "lib") if prefix else "/usr/lib"),
+    )
+    node_bin = os.environ.get("NODE_BIN_" + arch_key, os.environ.get("NODE_BIN"))
     if not node_bin:
         prefix_bin = os.path.join(prefix, "bin", "node") if prefix else "/usr/bin/node"
         node_bin = prefix_bin if os.path.exists(prefix_bin) else shutil.which("node")
     if not node_bin:
-        raise RuntimeError("Set NODE_BIN to an arm64 Node executable")
-    sources = [
-        (node_bin, "libnode_bin.so"),
-        (prefix_lib + "/libc++_shared.so", "libc++_shared.so"),
-        (prefix_lib + "/libcares.so", "libcares.so"),
-        (prefix_lib + "/libsqlite3.so", "libsqlite3.so"),
-        (prefix_lib + "/libffi.so", "libffi.so"),
-        (prefix_lib + "/libz.so.1", "libz_1.so"),
-        (prefix_lib + "/libcrypto.so.4", "libcrypto_4.so"),
-        (prefix_lib + "/libssl.so.4", "libssl_4.so"),
-        (prefix_lib + "/libicudata.so.79", "libicudata_79.so"),
-        (prefix_lib + "/libicuuc.so.79", "libicuuc_79.so"),
-        (prefix_lib + "/libicui18n.so.79", "libicui18n_79.so"),
-    ]
+        raise RuntimeError(f"Set NODE_BIN_{arch_key} to a {abi} Node executable")
+
+    def library_path(name, versioned=False):
+        direct = os.path.join(prefix_lib, name)
+        if not versioned and os.path.exists(direct):
+            return direct
+        if versioned:
+            stem = name.removesuffix(".so")
+            candidates = [
+                os.path.join(prefix_lib, entry)
+                for entry in os.listdir(prefix_lib)
+                if entry.startswith(stem + ".so.")
+                and entry[len(stem + ".so."):].split(".")[0].isdigit()
+            ]
+            if candidates:
+                return sorted(candidates, key=lambda path: os.path.basename(path))[0]
+            if os.path.exists(direct):
+                return direct
+        raise FileNotFoundError(f"Android runtime library not found: {name} in {prefix_lib}")
+
+    sources = [(node_bin, "libnode_bin.so")]
+    for name in ("libc++_shared.so", "libcares.so", "libsqlite3.so", "libffi.so"):
+        sources.append((library_path(name), name))
+
+    renames = {}
+    for name in ("libz.so", "libcrypto.so", "libssl.so", "libicudata.so", "libicuuc.so", "libicui18n.so"):
+        src = library_path(name, versioned=True)
+        old = os.path.basename(src).encode()
+        new = old.replace(b".so.", b"_") + b".so"
+        if len(old) != len(new):
+            raise RuntimeError(f"Cannot safely rename native library {old!r} to {new!r}")
+        renames[old] = new
+        sources.append((src, new.decode()))
+
     for src, dst_name in sources:
         dst = os.path.join(lib_dir, dst_name)
         data = open(os.path.realpath(src), "rb").read()
@@ -126,8 +157,9 @@ def prepare_native_libs():
         with open(dst, "wb") as f:
             f.write(data)
     print(f"Prepared {len(sources)} native libraries in {lib_dir}")
+    return lib_dir
 
-def write_aligned_apk(base_apk, dex_path, lib_dir, out_path):
+def write_aligned_apk(base_apk, dex_path, lib_dirs, out_path):
     """Merge base.apk, classes.dex, and native libs, aligning stored entries to 4 bytes."""
     with zipfile.ZipFile(base_apk, "r") as zin, zipfile.ZipFile(out_path, "w") as zout:
         def write_entry(info_or_name, data, compress_type, align=4):
@@ -159,10 +191,11 @@ def write_aligned_apk(base_apk, dex_path, lib_dir, out_path):
         with open(dex_path, "rb") as f:
             write_entry("classes.dex", f.read(), zipfile.ZIP_DEFLATED, align=1)
 
-        for fn in sorted(os.listdir(lib_dir)):
-            if fn.endswith(".so"):
-                with open(os.path.join(lib_dir, fn), "rb") as f:
-                    write_entry(f"lib/arm64-v8a/{fn}", f.read(), zipfile.ZIP_DEFLATED, align=1)
+        for abi, lib_dir in lib_dirs:
+            for fn in sorted(os.listdir(lib_dir)):
+                if fn.endswith(".so"):
+                    with open(os.path.join(lib_dir, fn), "rb") as f:
+                        write_entry(f"lib/{abi}/{fn}", f.read(), zipfile.ZIP_DEFLATED, align=1)
 
 def main():
     shutil.rmtree(BUILD_DIR, ignore_errors=True)
@@ -172,7 +205,12 @@ def main():
 
     prepare_resources()
     prepare_assets_bundle()
-    prepare_native_libs()
+    abis = [
+        abi.strip()
+        for abi in os.environ.get("ANDROID_ABIS", "arm64-v8a").split(",")
+        if abi.strip()
+    ]
+    lib_dirs = [(abi, prepare_native_libs(abi)) for abi in abis]
 
     res_zip = os.path.join(BUILD_DIR, "res.zip")
     base_apk = os.path.join(BUILD_DIR, "base.apk")
@@ -221,7 +259,7 @@ def main():
     write_aligned_apk(
         base_apk,
         os.path.join(BUILD_DIR, "dex", "classes.dex"),
-        os.path.join(ANDROID_DIR, "lib", "arm64-v8a"),
+        lib_dirs,
         aligned_apk,
     )
 
@@ -231,9 +269,9 @@ def main():
             os.path.join(JAVA_BIN, "keytool"),
             "-genkeypair", "-v",
             "-keystore", KEYSTORE,
-            "-storepass", "freellmapi",
-            "-keypass", "freellmapi",
-            "-alias", "freellmapi",
+            "-storepass", KEYSTORE_PASSWORD,
+            "-keypass", KEY_PASSWORD,
+            "-alias", KEY_ALIAS,
             "-keyalg", "RSA",
             "-keysize", "2048",
             "-validity", "10000",
@@ -243,9 +281,9 @@ def main():
     run([
         "apksigner", "sign",
         "--ks", KEYSTORE,
-        "--ks-pass", "pass:freellmapi",
-        "--key-pass", "pass:freellmapi",
-        "--ks-key-alias", "freellmapi",
+        "--ks-pass", "pass:" + KEYSTORE_PASSWORD,
+        "--key-pass", "pass:" + KEY_PASSWORD,
+        "--ks-key-alias", KEY_ALIAS,
         "--out", OUT_APK,
         aligned_apk,
     ])
